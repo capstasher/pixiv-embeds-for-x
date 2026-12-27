@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pixiv Embeds for X</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="head">
+      <img src="icons/icon48.png" alt="" width="32" height="32" />
+      <div class="head-text">
+        <h1>Pixiv Embeds for X</h1>
+        <p id="status">Showing pixiv art in posts</p>
+      </div>
+      <label class="switch" aria-label="Enable on X">
+        <input type="checkbox" id="enabled" />
+        <span class="track"></span>
+      </label>
+    </header>
+
+    <section class="card">
+      <h2>Post a pixiv work</h2>
+      <p class="muted">Use the <b>P</b> button in X's post toolbar, or end your post with a token like the one below. People with this extension see the artwork as the post's images; everyone else sees the token.</p>
+      <input id="convert-in" type="text" placeholder="Paste a pixiv link or ID" spellcheck="false" autocomplete="off" />
+      <div class="token-row">
+        <code id="convert-out" class="token is-empty">p:123456789</code>
+        <button id="copy" type="button" disabled>Copy</button>
+      </div>
+      <div class="row row--first">
+        <label for="compact">Short codes <span class="muted small">(<span id="compact-example">p:ʌঝၦ</span> instead of p:123456789)</span></label>
+        <label class="switch">
+          <input type="checkbox" id="compact" />
+          <span class="track"></span>
+        </label>
+      </div>
+      <p class="muted small">Short codes save 6 characters per work, but people without the extension can't look the work up from them. Readable tokens can be typed by hand: <code>p:123456789</code>, <code>p:123456789/1,3-5</code> (only those images), <code>p:123456789/-4,-31</code> (all but those). Unticking images in X's post box writes the shortest form for you.</p>
+    </section>
+
+    <section class="card">
+      <h2>Display</h2>
+      <div class="row">
+        <label for="sensitive">R-18 works</label>
+        <select id="sensitive">
+          <option value="blur">Blur until I click Show</option>
+          <option value="show">Show</option>
+          <option value="hide">Don't embed</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="badge">Small “pixiv” badge on images</label>
+        <label class="switch">
+          <input type="checkbox" id="badge" />
+          <span class="track"></span>
+        </label>
+      </div>
+      <div class="row">
+        <label for="maxPages">Max pages shown per work</label>
+        <input type="number" id="maxPages" min="1" max="200" step="1" />
+      </div>
+      <p class="muted small">R-18 works only load if you're logged in to pixiv in this browser with R-18 enabled in your pixiv settings.</p>
+    </section>
+
+    <footer class="muted small">Right-click any embedded image → <b>Open on Pixiv</b> to visit the artist's post.</footer>
+
+    <script src="parse.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

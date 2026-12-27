@@ -1,0 +1,757 @@
+/* Pixiv Embeds for X: styles for the injected media (mirrors X's own media styling). */
+
+:root {
+  --pxe-border: rgb(207, 217, 222);
+  --pxe-placeholder: rgb(239, 243, 244);
+  --pxe-fg: rgb(15, 20, 25);
+  --pxe-fg2: rgb(83, 100, 113);
+  --pxe-input-border: rgb(207, 217, 222);
+  --pxe-outline: rgb(207, 217, 222);
+  --pxe-hover: rgba(15, 20, 25, 0.1);
+  --pxe-primary-bg: rgb(15, 20, 25);
+  --pxe-primary-fg: rgb(255, 255, 255);
+  --pxe-accent: rgb(29, 155, 240);
+  --pxe-danger: rgb(244, 33, 46);
+  --pxe-font: TwitterChirp, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --pxe-overlay-btn: rgba(15, 20, 25, 0.75);
+  --pxe-overlay-btn-hover: rgba(39, 44, 48, 0.75);
+}
+:root[data-pxe-theme='dim'] {
+  --pxe-border: rgb(56, 68, 77);
+  --pxe-placeholder: rgb(30, 39, 50);
+  --pxe-fg: rgb(247, 249, 249);
+  --pxe-fg2: rgb(139, 152, 165);
+  --pxe-input-border: rgb(56, 68, 77);
+  --pxe-outline: rgb(83, 100, 113);
+  --pxe-hover: rgba(247, 249, 249, 0.1);
+  --pxe-primary-bg: rgb(239, 243, 244);
+  --pxe-primary-fg: rgb(15, 20, 25);
+}
+:root[data-pxe-theme='dark'] {
+  --pxe-border: rgb(47, 51, 54);
+  --pxe-placeholder: rgb(22, 24, 28);
+  --pxe-fg: rgb(231, 233, 234);
+  --pxe-fg2: rgb(113, 118, 123);
+  --pxe-input-border: rgb(51, 54, 57);
+  --pxe-outline: rgb(83, 100, 113);
+  --pxe-hover: rgba(231, 233, 234, 0.1);
+  --pxe-primary-bg: rgb(239, 243, 244);
+  --pxe-primary-fg: rgb(15, 20, 25);
+}
+
+/* Post consisting only of the pixiv token: hide the (now empty) text block. */
+[data-testid='tweetText'][data-pxe-empty] {
+  display: none !important;
+}
+
+/* The post's own photos are shown inside our strip instead; X's block stays in the page, hidden. */
+[data-pxe-merged] {
+  display: none !important;
+}
+
+.pxe-media,
+.pxe-media *,
+.pxe-compose,
+.pxe-compose *,
+.pxe-viewer,
+.pxe-viewer * {
+  box-sizing: border-box;
+}
+
+.pxe-media {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+  min-width: 0;
+}
+
+/* ---------- frames (shared) ---------- */
+
+.pxe-frame {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--pxe-border);
+  background-color: var(--pxe-placeholder);
+  cursor: pointer;
+  outline-style: none;
+  text-decoration: none;
+  transition-property: background-color, box-shadow;
+  transition-duration: 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.pxe-frame:focus-visible {
+  box-shadow: 0 0 0 2px rgb(29, 155, 240);
+}
+.pxe-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.15s ease-out;
+  -webkit-user-drag: auto;
+}
+.pxe-loaded > .pxe-img {
+  opacity: 1;
+}
+.pxe-crop-top > .pxe-img {
+  object-position: 50% 0%;
+}
+
+/* ---------- single image ---------- */
+
+.pxe-single {
+  position: relative;
+  align-self: flex-start;
+  width: 100%;
+}
+.pxe-frame--single {
+  width: 100%;
+  border-radius: 16px;
+}
+
+/* ---------- carousel (2+ images) ---------- */
+
+.pxe-carousel {
+  position: relative;
+  width: 100%;
+  height: 0; /* height comes from the inline padding-bottom */
+}
+/* Values below are X's own (recovered from its atomic class names). */
+.pxe-nav {
+  position: absolute;
+  inset: 0;
+  margin: -2px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.pxe-scroller {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  gap: 4px;
+  flex: 1 1 0%;
+  min-width: 0;
+  height: 100%;
+  padding: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 2px;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.pxe-scroller::-webkit-scrollbar {
+  display: none;
+}
+.pxe-slide {
+  display: flex;
+  flex: 0 0 auto;
+  height: 100%;
+  scroll-snap-align: start;
+}
+.pxe-frame--slide {
+  height: 100%;
+  border-radius: 8px;
+}
+
+.pxe-btnwrap {
+  position: absolute;
+  z-index: 1;
+  margin: 0 4px;
+  transition: opacity 0.2s;
+}
+.pxe-btnwrap.pxe-prev {
+  left: 0;
+}
+.pxe-btnwrap.pxe-next {
+  right: 0;
+}
+.pxe-btnwrap.pxe-hidden,
+.pxe-btn.pxe-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pxe-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  background-color: var(--pxe-overlay-btn);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  color: #fff;
+  cursor: pointer;
+  outline-style: none;
+  transition-property: background-color, box-shadow, opacity;
+  transition-duration: 0.2s;
+}
+.pxe-btn:hover {
+  background-color: var(--pxe-overlay-btn-hover);
+}
+.pxe-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgb(29, 155, 240);
+}
+.pxe-btn svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+/* ---------- optional "pixiv" badge (styled like X's ALT badge) ---------- */
+
+.pxe-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.77);
+  color: #fff;
+  font: 700 13px/16px var(--pxe-font);
+  letter-spacing: 0.01em;
+  pointer-events: none;
+}
+
+/* ---------- "+N more on pixiv" tile ---------- */
+
+.pxe-more > .pxe-img {
+  filter: blur(10px) brightness(0.45);
+  transform: scale(1.12);
+}
+.pxe-more-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #fff;
+  font-family: var(--pxe-font);
+  text-align: center;
+}
+.pxe-more-count {
+  font-size: 31px;
+  font-weight: 800;
+  line-height: 36px;
+}
+.pxe-more-sub {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+/* ---------- R-18 content warning ---------- */
+
+.pxe-warned .pxe-img {
+  filter: blur(36px);
+  transform: scale(1.2);
+}
+.pxe-cw {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border-radius: 16px;
+  background-color: rgba(0, 0, 0, 0.3);
+  cursor: default;
+}
+.pxe-carousel > .pxe-cw {
+  border-radius: 8px;
+}
+.pxe-cw-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 320px;
+  color: #fff;
+  font-family: var(--pxe-font);
+  text-align: center;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.4);
+}
+.pxe-cw-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.pxe-cw-sub {
+  font-size: 15px;
+  line-height: 20px;
+  opacity: 0.85;
+}
+.pxe-cw-btn {
+  margin-top: 12px;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 9999px;
+  background-color: var(--pxe-overlay-btn);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  color: #fff;
+  font: 700 15px/20px var(--pxe-font);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+.pxe-cw-btn:hover {
+  background-color: var(--pxe-overlay-btn-hover);
+}
+
+/* Per-image warning (strip that also holds the post's own photos) */
+.pxe-frame--cw > .pxe-img {
+  filter: blur(36px);
+  transform: scale(1.2);
+}
+.pxe-fcw {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background-color: rgba(0, 0, 0, 0.3);
+  color: #fff;
+  font-family: var(--pxe-font);
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.4);
+  cursor: default;
+}
+.pxe-fcw-label {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.pxe-fcw-btn {
+  margin-top: 0;
+}
+
+/* ---------- composer: toolbar button ---------- */
+
+/* The button is a clone of X's GIF button; X animates hover from JS, so add it in CSS. */
+[data-pxe-attach] button:hover,
+[data-pxe-attach] [role='button']:hover {
+  background-color: var(--pxe-tool-hover, rgba(29, 155, 240, 0.1)) !important;
+}
+
+/* ---------- composer: attach panel + attached preview ---------- */
+
+.pxe-compose {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.pxe-compose:empty {
+  display: none;
+}
+
+.pxe-attach {
+  margin: 12px 0 4px;
+  padding: 12px;
+  border: 1px solid var(--pxe-border);
+  border-radius: 16px;
+  color: var(--pxe-fg);
+  font-family: var(--pxe-font);
+  font-size: 15px;
+  line-height: 20px;
+}
+.pxe-attach-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.pxe-attach-title {
+  font-weight: 700;
+}
+.pxe-attach-x {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px -6px -6px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--pxe-fg);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+.pxe-attach-x:hover {
+  background-color: var(--pxe-hover);
+}
+.pxe-attach-x svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+.pxe-attach-input {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--pxe-input-border);
+  border-radius: 4px;
+  outline: none;
+  background: transparent;
+  color: var(--pxe-fg);
+  font: 17px/24px var(--pxe-font);
+}
+.pxe-attach-input::placeholder {
+  color: var(--pxe-fg2);
+}
+.pxe-attach-input:focus {
+  border-color: var(--pxe-accent);
+  box-shadow: 0 0 0 1px var(--pxe-accent);
+}
+
+.pxe-attach-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 0;
+  margin-top: 10px;
+}
+.pxe-attach-info[data-state='empty'] {
+  display: none;
+}
+.pxe-attach-thumb {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border: 1px solid var(--pxe-border);
+  border-radius: 8px;
+  background: var(--pxe-placeholder);
+}
+.pxe-attach-info:not([data-state='ok']) .pxe-attach-thumb {
+  display: none;
+}
+.pxe-attach-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.pxe-attach-thumb.pxe-loaded img {
+  opacity: 1;
+}
+.pxe-attach-meta {
+  min-width: 0;
+}
+.pxe-attach-line1 {
+  overflow: hidden;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pxe-attach-line2 {
+  overflow: hidden;
+  color: var(--pxe-fg2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pxe-attach-line2:empty {
+  display: none;
+}
+.pxe-attach-info[data-state='loading'] .pxe-attach-line1 {
+  color: var(--pxe-fg2);
+  font-weight: 400;
+}
+.pxe-attach-info[data-state='error'] .pxe-attach-line1 {
+  color: var(--pxe-danger);
+  font-weight: 400;
+}
+
+.pxe-attach-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.pxe-attach-hint {
+  margin-right: auto;
+  color: var(--pxe-fg2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pxe-pill {
+  min-height: 32px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  font: 700 14px/16px var(--pxe-font);
+  cursor: pointer;
+  transition: background-color 0.2s, opacity 0.2s;
+}
+.pxe-pill--outline {
+  border-color: var(--pxe-outline);
+  background: transparent;
+  color: var(--pxe-fg);
+}
+.pxe-pill--outline:hover {
+  background-color: var(--pxe-hover);
+}
+.pxe-pill--primary {
+  background-color: var(--pxe-primary-bg);
+  color: var(--pxe-primary-fg);
+}
+.pxe-pill--primary:hover {
+  opacity: 0.9;
+}
+.pxe-pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pxe-compose-preview {
+  margin: 12px 0 4px;
+}
+.pxe-media--compose {
+  margin-top: 0 !important;
+}
+.pxe-compose-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 3;
+  min-width: 32px;
+  min-height: 32px;
+}
+.pxe-compose-remove svg {
+  width: 18px;
+  height: 18px;
+}
+.pxe-compose-caption {
+  margin-top: 6px;
+  overflow: hidden;
+  color: var(--pxe-fg2);
+  font: 13px/16px var(--pxe-font);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pxe-compose-caption--error {
+  margin-top: 0;
+  color: var(--pxe-danger);
+}
+.pxe-compose-hint {
+  margin-top: 2px;
+  color: var(--pxe-fg2);
+  font: 13px/16px var(--pxe-font);
+}
+.pxe-compose-hint[hidden] {
+  display: none;
+}
+
+/* Image checkboxes in the composer preview */
+.pxe-slide {
+  position: relative;
+}
+.pxe-pick {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 9999px;
+  background-color: var(--pxe-accent);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 1px 4px rgba(0, 0, 0, 0.35);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 0.15s, transform 0.15s;
+}
+.pxe-pick:hover {
+  transform: scale(1.08);
+}
+.pxe-pick:focus-visible {
+  outline: 2px solid var(--pxe-accent);
+  outline-offset: 2px;
+}
+.pxe-pick svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+.pxe-unpicked .pxe-pick {
+  background-color: rgba(15, 20, 25, 0.55);
+}
+.pxe-unpicked .pxe-pick svg {
+  visibility: hidden;
+}
+.pxe-unpicked .pxe-frame .pxe-img {
+  opacity: 0.32;
+  filter: grayscale(0.6);
+}
+.pxe-pick-nope {
+  animation: pxe-nope 0.32s ease-in-out;
+}
+@keyframes pxe-nope {
+  25% {
+    transform: translateX(-3px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+
+/* ---------- full-screen viewer ---------- */
+
+.pxe-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  background-color: rgba(0, 0, 0, 0.9);
+  font-family: var(--pxe-font);
+  color: rgb(231, 233, 234);
+  animation: pxe-fade 0.15s ease-out;
+}
+@keyframes pxe-fade {
+  from {
+    opacity: 0;
+  }
+}
+.pxe-vstage {
+  position: absolute;
+  inset: 60px 64px 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pxe-vlink {
+  display: block;
+  line-height: 0;
+  cursor: default;
+}
+.pxe-vimg {
+  display: block;
+  max-width: none;
+  object-fit: contain;
+  user-select: none;
+}
+.pxe-vbtn {
+  position: absolute;
+}
+.pxe-vclose {
+  top: 12px;
+  left: 12px;
+}
+.pxe-vprev,
+.pxe-vnext {
+  top: 50%;
+  margin-top: -18px;
+}
+.pxe-vprev {
+  left: 12px;
+}
+.pxe-vnext {
+  right: 12px;
+}
+.pxe-vcredit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 76px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  font-size: 15px;
+  line-height: 20px;
+}
+.pxe-vwho {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: min(520px, 60vw);
+}
+.pxe-vwho a {
+  color: inherit;
+  text-decoration: none;
+}
+.pxe-vwho a:hover {
+  text-decoration: underline;
+}
+.pxe-vtitle {
+  overflow: hidden;
+  color: #fff !important;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pxe-vby {
+  overflow: hidden;
+  color: rgb(170, 184, 194);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pxe-vartist {
+  color: rgb(231, 233, 234) !important;
+}
+.pxe-vcount {
+  color: rgb(170, 184, 194);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pxe-vcount:empty {
+  display: none;
+}
+.pxe-vopen {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  background-color: rgb(239, 243, 244);
+  color: rgb(15, 20, 25);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.2s;
+}
+.pxe-vopen:hover {
+  background-color: rgb(215, 219, 220);
+}
+
+@media (max-width: 600px) {
+  .pxe-vstage {
+    inset: 56px 8px 120px;
+  }
+  .pxe-vcredit {
+    height: 120px;
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 8px 16px;
+  }
+}
