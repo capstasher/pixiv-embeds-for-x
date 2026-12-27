@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Pixiv Embeds for X",
-  "version": "1.5.0",
+  "version": "1.0.0",
   "description": "Attach pixiv artwork to X posts as a short p: token; anyone with this extension sees it as the post's images.",
   "minimum_chrome_version": "111",
   "permissions": ["storage", "contextMenus", "declarativeNetRequestWithHostAccess"],
