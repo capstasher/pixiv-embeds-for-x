@@ -1,5 +1,6 @@
 /*
- * Pixiv Embeds for X: background service worker.
+ * Pixiv Embeds for X: background script (a service worker in Chrome, an
+ * event page in Firefox; the same file runs as both).
  *
  * - Looks up pixiv works (title, artist, rating, page URLs) via pixiv's web API.
  * - Downloads the images. i.pximg.net refuses requests without a pixiv Referer,
@@ -10,6 +11,9 @@
  * - Owns the "Open on Pixiv" right-click menu item.
  */
 'use strict';
+
+// Firefox's promise-based `browser`, or Chrome's `chrome` (also promise-based in MV3).
+const ext = typeof browser === 'object' && browser && browser.runtime ? browser : chrome;
 
 const PIXIV = 'https://www.pixiv.net';
 const MENU_ID = 'pxe-open-post';
@@ -31,6 +35,8 @@ const ERROR_TTL = 60 * 1000; // network hiccups, rate limits, ...
 /* untouched.                                                          */
 /* ------------------------------------------------------------------ */
 
+const TAB_ID_NONE = ext.tabs && ext.tabs.TAB_ID_NONE != null ? ext.tabs.TAB_ID_NONE : -1;
+
 const RULES = [
   {
     id: 1,
@@ -39,11 +45,11 @@ const RULES = [
       type: 'modifyHeaders',
       requestHeaders: [{ header: 'referer', operation: 'set', value: `${PIXIV}/` }],
     },
-    condition: { requestDomains: ['pximg.net', 'pixiv.net'], tabIds: [chrome.tabs.TAB_ID_NONE] },
+    condition: { requestDomains: ['pximg.net', 'pixiv.net'], tabIds: [TAB_ID_NONE] },
   },
 ];
 
-const rulesReady = chrome.declarativeNetRequest
+const rulesReady = ext.declarativeNetRequest
   .updateSessionRules({ removeRuleIds: RULES.map((r) => r.id), addRules: RULES })
   .catch((e) => console.warn('[pixiv-embeds] could not install Referer rule', e));
 
@@ -140,7 +146,7 @@ async function getPost(id) {
   const p = (async () => {
     // The worker is stopped when idle; session storage survives that (but
     // not a browser restart), so the cache does too.
-    const stored = (await chrome.storage.session.get(key).catch(() => ({})))[key];
+    const stored = (await ext.storage.session.get(key).catch(() => ({})))[key];
     if (stored && stored.exp > Date.now()) {
       memCache.set(key, stored);
       return settle(stored);
@@ -153,7 +159,7 @@ async function getPost(id) {
       entry = { code, message: String(e.message || e), exp: Date.now() + (code === 'not-found' ? MISSING_TTL : ERROR_TTL) };
     }
     memCache.set(key, entry);
-    chrome.storage.session.set({ [key]: entry }).catch(() => {
+    ext.storage.session.set({ [key]: entry }).catch(() => {
       /* quota: just skip persisting */
     });
     return settle(entry);
@@ -201,22 +207,30 @@ async function getImage(url) {
 /* Context menu                                                       */
 /* ------------------------------------------------------------------ */
 
+const menus = ext.contextMenus || null; // missing on Firefox for Android
+
+let menuReady = null;
 function createMenu() {
-  chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create(
-      {
-        id: MENU_ID,
-        title: 'Open on Pixiv',
-        contexts: ['all'],
-        documentUrlPatterns: X_PAGES,
-        visible: false, // shown only while the pointer is over a pixiv image
-      },
-      () => void chrome.runtime.lastError
+  if (!menus) return Promise.resolve();
+  menuReady = (async () => {
+    await menus.removeAll();
+    await new Promise((resolve) =>
+      menus.create(
+        {
+          id: MENU_ID,
+          title: 'Open on Pixiv',
+          contexts: ['all'],
+          documentUrlPatterns: X_PAGES,
+          visible: false, // shown only while the pointer is over a pixiv image
+        },
+        () => resolve(void ext.runtime.lastError)
+      )
     );
-  });
+  })().catch((e) => console.warn('[pixiv-embeds] could not create the menu item', e));
+  return menuReady;
 }
-chrome.runtime.onInstalled.addListener(createMenu);
-chrome.runtime.onStartup.addListener(createMenu);
+ext.runtime.onInstalled.addListener(createMenu);
+ext.runtime.onStartup.addListener(createMenu);
 
 function clip(s, n) {
   s = String(s || '').trim();
@@ -233,28 +247,51 @@ function menuTitle(post) {
   return t;
 }
 
-function updateMenu(post) {
+async function updateMenu(post) {
+  if (!menus) return;
   const props = post ? { visible: true, title: menuTitle(post) } : { visible: false };
-  chrome.contextMenus.update(MENU_ID, props, () => {
-    if (chrome.runtime.lastError && post) {
-      // Item missing (e.g. extension updated while the browser was running).
-      createMenu();
-    }
-  });
+  try {
+    await menus.update(MENU_ID, props);
+  } catch {
+    // Item missing (e.g. extension updated while the browser was running).
+    if (!post) return;
+    await (menuReady || createMenu());
+    await menus.update(MENU_ID, props).catch(() => {});
+  }
 }
 
-chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId !== MENU_ID || !tab || tab.id == null) return;
-  let target = null;
+/** Which work (if any) the content script says was right-clicked. */
+async function contextTarget(tab, frameId) {
   try {
-    target = await chrome.tabs.sendMessage(tab.id, { type: 'pxe:getContextTarget' }, { frameId: info.frameId || 0 });
+    const t = await ext.tabs.sendMessage(tab.id, { type: 'pxe:getContextTarget' }, { frameId: frameId || 0 });
+    return t && typeof t.url === 'string' && t.url.startsWith(`${PIXIV}/`) ? t : null;
   } catch {
-    /* content script gone */
+    return null; // content script gone
   }
-  if (target && typeof target.url === 'string' && target.url.startsWith(`${PIXIV}/`)) {
-    chrome.tabs.create({ url: target.url, index: tab.index + 1, openerTabId: tab.id });
+}
+
+if (menus) {
+  menus.onClicked.addListener(async (info, tab) => {
+    if (info.menuItemId !== MENU_ID || !tab || tab.id == null) return;
+    const target = await contextTarget(tab, info.frameId);
+    if (target) ext.tabs.create({ url: target.url, index: tab.index + 1, openerTabId: tab.id });
+  });
+
+  // Chrome builds its menu before any message could change it, so the content
+  // script shows/hides the item on hover (see content.js). Firefox can also
+  // change a menu that is already open: confirm the item against what was
+  // actually right-clicked, in case the hover message hadn't arrived yet.
+  if (menus.onShown && menus.refresh) {
+    menus.onShown.addListener(async (info, tab) => {
+      if (!tab || tab.id == null || !info.pageUrl) return; // page menus only, not e.g. the tab strip
+      const target = await contextTarget(tab, info.frameId);
+      const shown = (info.menuIds || []).includes(MENU_ID);
+      if (!target && !shown) return;
+      await updateMenu(target && target.title != null ? target : null);
+      menus.refresh();
+    });
   }
-});
+}
 
 /* ------------------------------------------------------------------ */
 /* Messages from the content script                                   */
@@ -268,8 +305,8 @@ function reply(promise, sendResponse) {
   return true; // async response
 }
 
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || !msg || typeof msg.type !== 'string') return false;
+ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (sender.id !== ext.runtime.id || !msg || typeof msg.type !== 'string') return false;
   switch (msg.type) {
     case 'pxe:getPost':
       return reply(

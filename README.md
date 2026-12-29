@@ -1,6 +1,6 @@
 # Pixiv Embeds for X
 
-A Chrome extension that shows pixiv artwork inside posts on X (Twitter) as if it were attached to the post.
+A browser extension for Chrome and Firefox that shows pixiv artwork inside posts on X (Twitter) as if it were attached to the post.
 
 The images are never uploaded to X. A post only contains a short text token: `p:ʛԝϨ` (a short code, 5 characters) or the readable `p:153667911`:
 
@@ -11,13 +11,44 @@ The artist stays credited: right-click any embedded image and choose **Open on P
 
 ## Install
 
-1. Get the files: **Code → Download ZIP** on this page (then unzip it), or `git clone` the repository.
+### Chrome, Edge and other Chromium browsers
+
+1. Download the Chrome `.zip` from the [latest release](../../releases/latest) and unzip it. (Or use the source: **Code → Download ZIP**, or `git clone` the repository.)
 2. Open `chrome://extensions` (or `edge://extensions`, or any Chromium browser's extensions page).
 3. Turn on **Developer mode** (top-right).
 4. Click **Load unpacked** and select the folder that contains `manifest.json`.
 5. Reload any open x.com tabs.
 
 Updating: replace the files (or `git pull`), click the reload icon on the extension's card, then reload x.com.
+
+### Firefox
+
+Needs Firefox 140 or newer. Download `pixiv-embeds-for-x-<version>-firefox.xpi` from the [releases page](../../releases) (included from version 1.1.0), or build it from the source with `python tools/build.py` (see [Building](#building)).
+
+Regular Firefox only installs an add-on for good once Mozilla has signed it, and this one isn't signed yet. Until then:
+
+* **Any Firefox, until it restarts:** open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…** and pick the `.xpi`. Firefox removes temporary add-ons when it closes, so repeat this after each restart.
+* **Firefox Developer Edition, Nightly or ESR, permanently:** in `about:config`, set `xpinstall.signatures.required` to `false`. Then open `about:addons`, click the gear icon → **Install Add-on From File…** and pick the `.xpi`.
+
+Then reload any open x.com tabs. With a build from source, you can also pick `dist/firefox/manifest.json` instead of the `.xpi`.
+
+**Other Firefox-based browsers** (Zen, LibreWolf, Floorp, Waterfox, …) install it the same way. See [Browser support](#browser-support) for which ones work.
+
+**Private windows:** Firefox only runs an add-on in private windows if you allow it. Open `about:addons`, click Pixiv Embeds for X, and set **Run in Private Windows** to *Allow*. Browsers that are always private, like Mullvad Browser and Tor Browser, need this too. (In Chrome, the same switch is **Allow in Incognito** on the extension's details page.)
+
+## Browser support
+
+| Browser | Status |
+|---|---|
+| Chrome, Edge | Supported (Chrome 111 or newer). |
+| Brave, Vivaldi, Opera and other Chromium browsers | Should work, but not tested. |
+| Firefox 140 or newer | Supported. Tested on Firefox 162 (the current release) and 153 ESR. Not signed by Mozilla yet, see [Install](#firefox). |
+| Zen, LibreWolf, Floorp | Should work. They're built on Firefox 162, which passed the full test suite. LibreWolf was also tested with its own privacy settings. |
+| Waterfox, Mullvad Browser, Tor Browser | Should work. They're built on Firefox 153 ESR, which passed the full test suite. Mullvad Browser and Tor Browser need [private windows allowed](#firefox). |
+| Pale Moon, Basilisk, SeaMonkey | Not supported. They kept Firefox's old add-on system, which can't run modern extensions like this one. |
+| Firefox for Android | Not tested. |
+
+The forks were tested on the Firefox versions they're built on, not in each fork's own build. If one misbehaves, please [open an issue](../../issues). See also the [browser-specific limitations](#browser-specific).
 
 ## Posting
 
@@ -29,7 +60,7 @@ Updating: replace the files (or `git pull`), click the reload icon on the extens
 
 The token is added to the end of your post. The artwork shows under the text like an attached photo, with an ✕ to remove it. Attach again to add more works.
 
-**Choosing images:** by default every image of the work is included. In the post-box preview, multi-image works have a check circle on each image. Untick the ones you don't want: they dim, the token updates and the caption shows e.g. "66 of 68 images". Tick them again to bring them back. Each work needs at least one image; to drop a whole work, use ✕.
+**Choosing images:** by default every image of the work is included. In the post-box preview, multi-image works have a check circle on each image. Untick the ones you don't want: they dim, the token updates and the caption shows e.g. "66 of 68 images". Tick them again to bring them back. Each work needs at least one image. ✕ removes all of the attached pixiv artwork.
 
 The token is always written in the **shortest possible form**, to use as few characters as possible. For example, a 68-image work without images 4 and 31 becomes `p:ʛɇʉ-ɔ-ɯ` (9 characters; readable: `p:153427500/-4,-31`, 18) rather than listing the 66 images you kept. The extension compares every way of writing the choice (included images, excluded images, or both) and picks the shortest.
 
@@ -115,13 +146,15 @@ If a post has photos attached on X itself **and** a pixiv token, everything goes
 | "pixiv" badge on images | off | A small badge in the style of X's "ALT" badge. |
 | Max pages shown per work | 50 | Extra pages get a "+N View on Pixiv" tile; the viewer can still page through all of them. (Applies after the post's own image choice.) |
 
+If the extension's site access is switched off (Firefox: `about:addons` → the extension → **Permissions**; Chrome: **Site access** → *On click*), nothing shows on X. The popup then says so and offers an **Allow** button.
+
 ## How it works
 
 * **`parse.js`** finds the trailing token(s) in a post's text.
 * **`content.js` / `content.css`**
   * **Timeline:** hides the token by trimming the existing text nodes (React's own nodes stay in place), then inserts the media block where X's media goes. The geometry comes from X's own CSS, recovered by matching X's atomic class names: 4px gaps, 8px/16px rounding, the 510px cap, and arrows inset 4px.
   * **Composer:** clones X's GIF button so the **P** button matches the toolbar exactly. The attach panel opens inline in the post box, like X's poll editor. The token is added and removed through paste/cut events that X's Draft.js editor handles itself, so X's character counter, Post button and drafts stay in sync.
-* **`background.js`** (service worker) looks works up with pixiv's web API (`/ajax/illust/{id}` and `/pages`) and downloads the images.
+* **`background.js`** (a service worker in Chrome, an event page in Firefox) looks works up with pixiv's web API (`/ajax/illust/{id}` and `/pages`) and downloads the images.
 
 Images are fetched by the service worker for two reasons:
 
@@ -134,7 +167,8 @@ A `declarativeNetRequest` session rule sets the Referer **only for the extension
 
 * The extension talks to `www.pixiv.net` and `i.pximg.net` only, and only for works referenced in posts you scroll past or attach.
 * Requests to pixiv's API include your pixiv cookies, so you see what pixiv would show you. That's needed for R-18 works, which pixiv only serves to logged-in accounts with R-18 enabled.
-* Settings are stored with `chrome.storage.sync`, so they follow your browser profile.
+* Settings are stored in the browser's synced extension storage (`storage.sync`), so they follow your browser profile.
+* Nothing is collected or sent anywhere else. (For Firefox this is declared as `data_collection_permissions: none`.)
 
 ## Limitations
 
@@ -145,11 +179,35 @@ A `declarativeNetRequest` session rule sets the Referer **only for the extension
 * Animated (ugoira) works show their first frame.
 * It depends on X's page structure (`article`, `data-testid="tweetText"`, `toolBar`, `tweetTextarea_*`). If X changes it, the selectors in `content.js` may need an update.
 
+### Browser-specific
+
+* **Firefox signing:** until Mozilla signs the add-on, regular Firefox only runs it as a temporary add-on, which is removed when Firefox closes (see [Install](#firefox)).
+* **Firefox support is new:** it has been tested on saved X pages with live pixiv data, but not yet on x.com itself with a logged-in account. Firefox also keeps cookies more separate than Chrome does. If R-18 works don't load even though you're logged in to pixiv with R-18 enabled, please open an issue.
+* **Private windows and Incognito:** the extension only runs there if you allow it (see [Install](#firefox)). Mullvad Browser and Tor Browser are always private, so they always need this.
+* **LibreWolf** clears cookies when it closes by default. That logs you out of pixiv, so R-18 works stop loading after a restart until you log in again. To keep the login, add `https://www.pixiv.net` as an exception under **Settings → Privacy & Security → Cookies and Site Data → Manage Exceptions**.
+* **Tor Browser:** at the *Safest* security level JavaScript is off, so X doesn't load at all. X and pixiv may also block or challenge connections over Tor; this hasn't been tested.
+* **Pale Moon, Basilisk and SeaMonkey** can't run it (see [Browser support](#browser-support)).
+
+## Building
+
+Chrome loads the repository folder as it is. Firefox needs a slightly different `manifest.json` (it runs the background script as an event page instead of a service worker), so the release packages are built with:
+
+```
+python tools/build.py
+```
+
+That needs Python 3.8 or newer and nothing else. It writes to `dist/`:
+
+* `chrome/` and `firefox/`: the unpacked extensions
+* `pixiv-embeds-for-x-<version>-chrome.zip` and `pixiv-embeds-for-x-<version>-firefox.xpi`: the release packages
+
+Both browsers run the same JavaScript. Only the manifest differs, and the Firefox one is generated from the root `manifest.json`, so there's one version number to change. The builds are reproducible: the same source always gives byte-identical packages.
+
 ## Reporting problems
 
 Found a post that doesn't embed right, a layout that looks off, or an X update that broke something? Please [open an issue](../../issues). These details help:
 
-* the browser and version
+* the browser (Chrome, Firefox, …) and its version
 * the token used (e.g. `p:ʛԝϨ`)
 * a screenshot
 

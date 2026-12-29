@@ -19,6 +19,8 @@
   if (globalThis.__pixivEmbedsLoaded) return;
   globalThis.__pixivEmbedsLoaded = true;
 
+  // Firefox's promise-based `browser`, or Chrome's `chrome` (also promise-based in MV3).
+  const ext = typeof browser === 'object' && browser && browser.runtime ? browser : chrome;
   const { parseTrailing, extractId, token: makeToken, tokenItem, resolvePages } = globalThis.PixivEmbedParse;
 
   const DEFAULTS = Object.freeze({ enabled: true, sensitive: 'blur', badge: false, maxPages: 50, compact: true });
@@ -47,7 +49,7 @@
   async function send(msg) {
     if (!alive) throw new Error('extension context invalidated');
     try {
-      return await chrome.runtime.sendMessage(msg);
+      return await ext.runtime.sendMessage(msg);
     } catch (e) {
       if (/context invalidated/i.test(String(e && e.message))) shutdown();
       throw e;
@@ -1000,7 +1002,8 @@
   /* ================================================================ */
   // Chrome builds the context menu before an async message could change it,
   // so the item is shown/hidden as the pointer enters/leaves our images, and
-  // the click handler asks this script which work was right-clicked.
+  // the click handler asks this script which work was right-clicked. (Firefox
+  // also asks when the menu opens, and corrects the item if needed.)
 
   let hoverPostId = null;
   let contextTarget = null;
@@ -1024,13 +1027,13 @@
     'contextmenu',
     (e) => {
       const post = postFrom(e.target);
-      contextTarget = post ? { url: post.url } : null;
+      contextTarget = post ? { url: post.url, title: post.title, userName: post.userName } : null;
       if (post) setHoverPost(post);
     },
     true
   );
 
-  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg && msg.type === 'pxe:getContextTarget') {
       sendResponse(contextTarget);
       return false;
@@ -1146,13 +1149,23 @@
     await nextFrame();
   }
 
+  /** A paste/cut event carrying `text`, as Draft's own handlers read it. */
+  function clipboardEvent(type, text) {
+    const init = { bubbles: true, cancelable: true };
+    const data = new DataTransfer();
+    if (text) data.setData('text/plain', text);
+    const ev = new ClipboardEvent(type, { ...init, clipboardData: data });
+    if (!text || (ev.clipboardData && ev.clipboardData.getData('text/plain') === text)) return ev;
+    // Firefox ignores the standard `clipboardData` member and takes the
+    // content through its own `dataType` / `data` members instead.
+    return new ClipboardEvent(type, { ...init, dataType: 'text/plain', data: text });
+  }
+
   /** Replace [from, to) with text the way a paste would (from === to inserts). Returns the new text. */
   async function draftPaste(editor, from, to, text, maxWait) {
     await focusEditor(editor);
     await selectAndSettle(editor, from, to, maxWait);
-    const data = new DataTransfer();
-    data.setData('text/plain', text);
-    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    editor.dispatchEvent(clipboardEvent('paste', text));
     await nextFrame();
     return draftText(editor);
   }
@@ -1178,7 +1191,7 @@
     await focusEditor(editor);
     const before = draftText(editor);
     await selectAndSettle(editor, from, to);
-    editor.dispatchEvent(new ClipboardEvent('cut', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }));
+    editor.dispatchEvent(clipboardEvent('cut', ''));
     await sleep(30); // Draft applies a cut on the next tick
     await nextFrame();
     // No native-delete fallback on purpose: it can crash X's React tree.
@@ -1705,7 +1718,7 @@
     scheduleScan();
   }
 
-  chrome.storage.onChanged.addListener((changes, area) => {
+  ext.storage.onChanged.addListener((changes, area) => {
     if (area !== 'sync') return;
     let changed = false;
     for (const key of Object.keys(DEFAULTS)) {
@@ -1717,7 +1730,7 @@
     if (changed) resetAll();
   });
 
-  chrome.storage.sync
+  ext.storage.sync
     .get(DEFAULTS)
     .then((s) => {
       settings = { ...DEFAULTS, ...s };

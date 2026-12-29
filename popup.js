@@ -1,5 +1,7 @@
 'use strict';
 
+// Firefox's promise-based `browser`, or Chrome's `chrome` (also promise-based in MV3).
+const ext = typeof browser === 'object' && browser && browser.runtime ? browser : chrome;
 const DEFAULTS = { enabled: true, sensitive: 'blur', badge: false, maxPages: 50, compact: true };
 const $ = (id) => document.getElementById(id);
 const { extractId, token } = globalThis.PixivEmbedParse;
@@ -19,25 +21,43 @@ function render(s) {
 }
 
 $('compact-example').textContent = token('123456789', null, 0, true);
-chrome.storage.sync.get(DEFAULTS).then(render);
+ext.storage.sync.get(DEFAULTS).then(render);
 
 $('compact').addEventListener('change', (e) => {
   compact = e.target.checked;
-  chrome.storage.sync.set({ compact });
+  ext.storage.sync.set({ compact });
   updateToken();
 });
 
 $('enabled').addEventListener('change', (e) => {
-  chrome.storage.sync.set({ enabled: e.target.checked });
+  ext.storage.sync.set({ enabled: e.target.checked });
   $('status').textContent = e.target.checked ? 'Showing pixiv art in posts' : 'Paused: posts show the plain token';
 });
-$('sensitive').addEventListener('change', (e) => chrome.storage.sync.set({ sensitive: e.target.value }));
-$('badge').addEventListener('change', (e) => chrome.storage.sync.set({ badge: e.target.checked }));
+$('sensitive').addEventListener('change', (e) => ext.storage.sync.set({ sensitive: e.target.value }));
+$('badge').addEventListener('change', (e) => ext.storage.sync.set({ badge: e.target.checked }));
 $('maxPages').addEventListener('change', (e) => {
   const n = Math.min(200, Math.max(1, Math.round(Number(e.target.value)) || DEFAULTS.maxPages));
   e.target.value = n;
-  chrome.storage.sync.set({ maxPages: n });
+  ext.storage.sync.set({ maxPages: n });
 });
+
+/* ---------- site access ---------- */
+// Both browsers let people switch off an extension's access to sites (Firefox
+// per site in its add-ons page, Chrome with "On click"). Nothing shows on X
+// without it, so say so and offer to turn it back on.
+
+const NEEDED = { origins: ['https://x.com/*', 'https://www.pixiv.net/*', 'https://i.pximg.net/*'] };
+
+function checkAccess() {
+  ext.permissions
+    .contains(NEEDED)
+    .then((ok) => ($('access').hidden = ok))
+    .catch(() => {});
+}
+// Called straight from the click, so it counts as the user's action. (Firefox
+// may close the popup while it asks.)
+$('grant').addEventListener('click', () => ext.permissions.request(NEEDED).then(checkAccess, checkAccess));
+checkAccess();
 
 /* ---------- link -> token ---------- */
 
@@ -71,7 +91,7 @@ copy.addEventListener('click', async () => {
 });
 
 // Opened from a pixiv artwork page? Pre-fill its token.
-chrome.tabs
+ext.tabs
   .query({ active: true, currentWindow: true })
   .then(([tab]) => {
     if (tab && tab.url && extractId(tab.url) && /pixiv\.net/.test(tab.url)) {
