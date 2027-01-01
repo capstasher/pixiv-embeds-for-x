@@ -9,6 +9,8 @@ The images are never uploaded to X. A post only contains a short text token: `p:
 
 The artist stays credited: right-click any embedded image and choose **Open on Pixiv: "title" by artist**, or click the image to open the full-screen viewer, which shows the title, the artist and an *Open on Pixiv* button.
 
+It works with **X's redesigned site** (rolled out at the turn of 2027) and with **the earlier design**, in case X switches back or still shows you the old one. Each post is matched to the design it comes in.
+
 ## Install
 
 ### Chrome, Edge and other Chromium browsers
@@ -54,7 +56,7 @@ The forks were tested on the Firefox versions they're built on, not in each fork
 
 **From X's post box:**
 
-1. Click the **P** button in the toolbar, next to GIF.
+1. Click the **P** button in the toolbar: next to GIF, or at the end of the row in the redesigned home-timeline post box.
 2. Paste a pixiv link (or ID). The panel shows the work's title, artist and page count.
 3. Press **Attach**.
 
@@ -116,15 +118,26 @@ p:123456789
 
 ## How images are laid out
 
-The layout follows X's own rules, measured from saved X pages:
+The layout follows X's own rules, so embedded works look like photos attached on X. The two designs size images differently.
+
+**X's redesigned site** (rules and constants taken from X's own code):
 
 | Images | Layout |
 |---|---|
-| 1 | Shown in full at its real shape, up to 510px tall. Wide panoramas take the full width, uncropped. |
+| 1 | Shown whole. Upright images are up to 510px tall; wider ones fill the width, uncropped. |
+| 2+ | A strip 0.68 × the width tall, or taller: enough for two images to fit side by side, or for the first image plus 67% of the second. At most 1.24 × the width. No image is wider than 80% of the strip; wider ones are cropped at the sides. Images snap to the middle and the rest scroll in with the arrow buttons. |
+
+Like X's own strips, it runs under the avatar column and out to the edges of the post. Corners and borders use X's theme values, including its squircle corners in browsers that can draw them.
+
+**The earlier design** (measured from saved X pages):
+
+| Images | Layout |
+|---|---|
+| 1 | Shown in full at its real shape, up to 510px tall. Wide panoramas take the full width, uncropped. Very tall images (beyond 1:2) are cropped to the top. |
 | 2 | Sized so **both are visible in full** side by side (X's rule: height = (width − 20) / (aspect₁ + aspect₂)). A tall + a wide image fit together. |
 | 3+ | A strip showing the first image plus most of the second (height = (width − 4) / (aspect₁ + 0.67 × aspect₂)). The rest scroll in with X's round arrow buttons. |
 
-Images keep their real shape in the strip; nothing is cropped unless it's extremely tall or wide (beyond 1:4 / 6:1).
+Images keep their real shape in this strip; nothing is cropped unless it's extremely tall or wide (beyond 1:4 / 6:1).
 
 ### Posts that also have images attached on X
 
@@ -152,8 +165,10 @@ If the extension's site access is switched off (Firefox: `about:addons` → the 
 
 * **`parse.js`** finds the trailing token(s) in a post's text.
 * **`content.js` / `content.css`**
-  * **Timeline:** hides the token by trimming the existing text nodes (React's own nodes stay in place), then inserts the media block where X's media goes. The geometry comes from X's own CSS, recovered by matching X's atomic class names: 4px gaps, 8px/16px rounding, the 510px cap, and arrows inset 4px.
-  * **Composer:** clones X's GIF button so the **P** button matches the toolbar exactly. The attach panel opens inline in the post box, like X's poll editor. The token is added and removed through paste/cut events that X's Draft.js editor handles itself, so X's character counter, Post button and drafts stay in sync.
+  * **Timeline:** hides the token by trimming the existing text nodes (React's own nodes stay in place), then inserts the media block where X's media goes. In the earlier design, the geometry comes from X's CSS, recovered by matching its atomic class names: 4px gaps, 8px/16px rounding, the 510px cap, and arrows inset 4px. The redesign's strip sizing is X's own algorithm, and how far a strip may run past the text comes from the values X sets on each post (`--media-overhang-start` / `-end`).
+  * **Composer:** clones X's GIF button so the **P** button matches the toolbar exactly. The attach panel opens inline in the post box, like X's poll editor. The token is added and removed in a way X's own editor handles, so X's character counter, Post button and drafts stay in sync:
+    * **Redesign:** the post box is a plain text box. The token is typed into it the way the browser's own editing does (`insertText`), which also keeps undo working.
+    * **Earlier design:** the post box is a Draft.js editor, so the token goes in through paste and cut events, which Draft handles itself.
 * **`background.js`** (a service worker in Chrome, an event page in Firefox) looks works up with pixiv's web API (`/ajax/illust/{id}` and `/pages`) and downloads the images.
 
 Images are fetched by the service worker for two reasons:
@@ -177,7 +192,18 @@ A `declarativeNetRequest` session rule sets the Referer **only for the extension
 * In the post box the token stays visible as text. That's deliberate, because it's exactly what people without the extension will see.
 * Quoted posts aren't expanded; the quote card shows the token.
 * Animated (ugoira) works show their first frame.
-* It depends on X's page structure (`article`, `data-testid="tweetText"`, `toolBar`, `tweetTextarea_*`). If X changes it, the selectors in `content.js` may need an update.
+* If pixiv can't find a work (deleted, private, or R-18 while you're logged out of pixiv), the token stays visible as text, as it does for people without the extension.
+* It depends on X's page structure, which X changes without notice:
+  * **Redesign:** posts in `article`s, the post text block, `data-composer` post boxes, and the GIF button's icon.
+  * **Earlier design:** `data-testid` markers (`tweetText`, `toolBar`, `tweetTextarea_*`).
+
+  If X changes them, the selectors in `content.js` may need an update.
+* **Redesign support is new:** it was built and tested on saved copies of X's redesigned timeline, post page and post boxes, not yet on the live site. Untested so far:
+  * X's sensitive-media covers
+  * posts long enough to get a "Show more" link
+  * reply boxes in the redesign: the pixiv preview is a little narrower there, because it sits in the text column next to the Reply button.
+
+  If something looks off, please open an issue.
 
 ### Browser-specific
 
@@ -208,6 +234,7 @@ Both browsers run the same JavaScript. Only the manifest differs, and the Firefo
 Found a post that doesn't embed right, a layout that looks off, or an X update that broke something? Please [open an issue](../../issues). These details help:
 
 * the browser (Chrome, Firefox, …) and its version
+* whether X shows you its redesigned site or the earlier one
 * the token used (e.g. `p:ʛԝϨ`)
 * a screenshot
 

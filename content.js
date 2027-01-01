@@ -12,6 +12,11 @@
  * here are small and reversible: token text is trimmed in place on the
  * existing text nodes (never removing React's nodes), and our media block is
  * a sibling we own.
+ *
+ * Two versions of X's page are supported: the classic one (marked up with
+ * data-testid attributes, Draft.js post box) and the 2027 redesign (Tailwind
+ * classes, a plain <textarea> post box). Each post is handled in the layout it
+ * comes in, so either can come back without an update.
  */
 (() => {
   'use strict';
@@ -196,10 +201,13 @@
     let theme = 'light';
     const bg = document.body ? getComputedStyle(document.body).backgroundColor : '';
     const n = (bg.match(/[\d.]+/g) || []).map(Number);
+    const named = document.documentElement.dataset.theme; // the 2027 layout says it on <html>
     if (n.length >= 3 && !(n.length === 4 && n[3] === 0)) {
       const [r, g, b] = n;
       if (0.2126 * r + 0.7152 * g + 0.0722 * b < 128) theme = r + g + b < 24 ? 'dark' : 'dim';
-    } else if (document.documentElement.dataset.theme === 'dark' || matchMedia('(prefers-color-scheme: dark)').matches) {
+    } else if (named === 'dark' || named === 'dim') {
+      theme = named;
+    } else if (named !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) {
       theme = 'dark';
     }
     if (document.documentElement.dataset.pxeTheme !== theme) document.documentElement.dataset.pxeTheme = theme;
@@ -234,8 +242,47 @@
 
   function isInsideQuote(el) {
     const article = el.closest('article');
+    if (!article) return false;
+    // 2027 layout: a quoted post is an <article> inside the post's own.
+    if ((article.parentElement && article.parentElement.closest('article')) || el.closest('[data-slot="embedded-tweet-frame"]')) return true;
     const card = el.closest('div[role="link"]');
-    return !!(article && card && article.contains(card));
+    return !!(card && article.contains(card));
+  }
+
+  /* ---------- where X puts a post's text and media ---------- */
+
+  // Classic layout: <div data-testid="tweetText">. 2027 layout: no test IDs;
+  // the text is a dir="auto" pre-wrap block, whose inner span gets an id
+  // ending in "-text" in timelines (the post page doesn't set one).
+  const CLASSIC_TEXT = '[data-testid="tweetText"]';
+  const POST_TEXT = [
+    `article ${CLASSIC_TEXT}`,
+    'article div[dir="auto"].whitespace-pre-wrap',
+    'article div[dir="auto"] > span[id$="-text"]',
+  ].join(', ');
+
+  const isClassic = (el) => el.matches(CLASSIC_TEXT);
+
+  /** Every post's text element on the page (post boxes and our own blocks left out). */
+  function postTexts() {
+    const found = new Set();
+    for (const n of document.querySelectorAll(POST_TEXT)) {
+      const el = n.tagName === 'SPAN' ? n.parentElement : n;
+      // (The 2027 post page puts its reply box inside the post's <article>.)
+      if (isClassic(el) || !el.closest('form, [data-composer], .pxe-media, .pxe-compose')) found.add(el);
+    }
+    return found;
+  }
+
+  /** The element our media block goes right after; X's own media are its later siblings. */
+  function slotOf(el) {
+    if (isClassic(el)) return el.parentElement;
+    // 2027: a timeline post keeps the text in one block with the name row, and
+    // the post page puts it straight in the column. Either way, media come
+    // after the innermost block that still has something following it.
+    let a = el;
+    while (!a.nextElementSibling && a.parentElement && a.parentElement.tagName !== 'ARTICLE') a = a.parentElement;
+    return a;
   }
 
   const sameIds = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -265,7 +312,7 @@
       }
     }
     if (!settings.enabled) return;
-    for (const el of document.querySelectorAll('article [data-testid="tweetText"]')) processText(el);
+    for (const el of postTexts()) processText(el);
     scanComposers();
   }
 
@@ -295,7 +342,16 @@
     const parsed = parseTrailing(text);
     if (!parsed || isInsideQuote(el)) return;
 
-    const next = { status: 'pending', key: parsed.key, items: parsed.items, sourceText: text, container: null, edits: [], strippedText: '' };
+    const next = {
+      status: 'pending',
+      key: parsed.key,
+      items: parsed.items,
+      sourceText: text,
+      layout: isClassic(el) ? 'classic' : '2027',
+      container: null,
+      edits: [],
+      strippedText: '',
+    };
     states.set(el, next);
     tracked.add(el);
 
@@ -337,7 +393,7 @@
    */
   function buildContainer(el, st) {
     const native = nativeMedia(el);
-    st.container = buildMedia(st.posts, st.warn, { picks: picksOf(st.items), native: native ? native.slides : null });
+    st.container = buildMedia(st.posts, st.warn, { picks: picksOf(st.items), native: native ? native.slides : null, layout: st.layout });
     setNativeBlock(st, native ? native.block : null);
   }
 
@@ -378,9 +434,10 @@
    * anything X shows behind its own sensitive-content cover stay as X renders them.
    */
   function nativeMedia(el) {
-    const anchor = el.parentElement;
+    const anchor = slotOf(el);
     const parent = anchor && anchor.parentElement;
     if (!parent) return null;
+    if (!isClassic(el)) return nativeMedia2027(anchor);
     for (const block of parent.children) {
       if (block === anchor || block.classList.contains('pxe-media')) continue;
       const photos = [...block.querySelectorAll('[data-testid="tweetPhoto"]')];
@@ -407,6 +464,44 @@
     if (!url) return null;
     const link = photo.closest('a');
     return { kind: 'native', url, alt: (img && img.alt) || 'Image', link, aspect: nativeAspect(photo, link) };
+  }
+
+  /**
+   * 2027 layout: the post's photos are links to …/photo/N in the block after
+   * the text. Same rules as above: only plain, uncovered photos are merged.
+   */
+  function nativeMedia2027(anchor) {
+    for (let block = anchor.nextElementSibling; block; block = block.nextElementSibling) {
+      if (block.classList.contains('pxe-media')) continue;
+      const links = [...block.querySelectorAll('a[href*="/photo/"]')].filter((a) => a.querySelector('img'));
+      if (!links.length) continue;
+      if (block.querySelector('video, article, [data-slot="embedded-tweet-frame"], div[role="link"], a[href*="/video/"]')) return null;
+      // Any other picture (a video poster, a link card…) means it's not just photos.
+      if ([...block.querySelectorAll('img')].some((img) => !img.closest('a[href*="/photo/"]'))) return null;
+      if ((block.textContent || '').replace(/ALT/g, '').trim()) return null;
+      if (blurredIn(block)) return null;
+      const slides = links.map(nativeSlide2027);
+      return slides.every(Boolean) ? { block, slides } : null;
+    }
+    return null;
+  }
+
+  /** Blurred photos = X's sensitive-media cover, set inline or with a Tailwind `blur` class (not `backdrop-blur`). */
+  function blurredIn(block) {
+    if ([...block.querySelectorAll('[style*="blur("]')].some((e) => /blur\(/.test(e.style.filter))) return true;
+    return [...block.querySelectorAll('[class*="blur"]')].some((e) => /(^|\s)blur(-|\s|$)/.test(e.getAttribute('class') || ''));
+  }
+
+  function nativeSlide2027(link) {
+    const img = link.querySelector('img');
+    const url = [img.currentSrc, img.src, ...(img.getAttribute('srcset') || '').split(',').map((s) => s.trim().split(/\s+/)[0])].find((u) =>
+      TWIMG.test(u || '')
+    );
+    if (!url) return null;
+    // X puts the photo's real size on the <img>; its strip frames may be cropped.
+    const w = Number(img.getAttribute('width'));
+    const hgt = Number(img.getAttribute('height'));
+    return { kind: 'native', url, alt: img.alt || 'Image', link, aspect: w > 0 && hgt > 0 ? w / hgt : nativeAspect(img, link) };
   }
 
   /** The shape X gives an attached photo (its strip frames say "aspect-ratio: w / h"; single photos use padding). */
@@ -437,7 +532,7 @@
   }
 
   function mount(el, st) {
-    const anchor = el.parentElement;
+    const anchor = slotOf(el);
     const parent = anchor && anchor.parentElement;
     const c = st.container;
     if (!parent || !c) return;
@@ -450,9 +545,13 @@
     anchor.after(c);
     c.__pxe.mounted = true;
 
-    // If the post is only the token, the text block disappears. Keep the gap
-    // under the name row the same as for a native image-only post.
-    if (empty) {
+    if (st.layout === '2027') {
+      // X spaces a post's parts with a 12px flex gap; make up for a smaller one.
+      const gap = parseFloat(getComputedStyle(parent).rowGap) || 0;
+      c.style.marginTop = gap < 12 ? `${12 - gap}px` : '';
+    } else if (empty) {
+      // If the post is only the token, the text block disappears. Keep the gap
+      // under the name row the same as for a native image-only post.
       const mt = parseFloat(getComputedStyle(anchor).marginTop) || 0;
       c.style.marginTop = `${Math.max(0, 12 - mt)}px`;
     } else {
@@ -510,6 +609,7 @@
    * @param opts.picks   Map of work id -> token item (timeline: show only the chosen images)
    * @param opts.picker  composer mode: every image of every work, each with a checkbox
    * @param opts.native  slides for photos attached to the post on X; they come first
+   * @param opts.layout  'classic' or '2027': which version of X's page to match
    */
   function buildMedia(posts, warn, opts = {}) {
     const maxPages = clamp(Math.round(Number(settings.maxPages)) || DEFAULTS.maxPages, 1, 200);
@@ -534,9 +634,11 @@
       if (remaining > 0) slides.push({ kind: 'more', post, page: visible[visible.length - 1].page, remaining });
     }
 
+    const layout = opts.layout === '2027' ? '2027' : 'classic';
     const root = h('div', 'pxe-media');
     root.dataset.pxePost = posts[0].id;
-    root.__pxe = { viewerItems, frames: [], carousel: null, mounted: false, toggles: [], onPick: null, frameWarn };
+    root.dataset.pxeLayout = layout;
+    root.__pxe = { viewerItems, frames: [], carousel: null, mounted: false, toggles: [], onPick: null, frameWarn, layout };
 
     let host;
     if (slides.length === 1) {
@@ -609,9 +711,11 @@
   function buildSingle(root, slide) {
     const { page } = slide;
     const natural = page.w / page.h;
-    const aspect = clamp(natural, 0.5, 8);
+    // Classic X crops very tall images to the top; the 2027 layout shows them whole.
+    const aspect = root.__pxe.layout === '2027' ? clamp(natural, 0.05, 20) : clamp(natural, 0.5, 8);
     const wrap = h('div', 'pxe-single');
-    wrap.style.maxWidth = `${(SINGLE_MAX_HEIGHT * aspect).toFixed(2)}px`;
+    // The 2027 layout caps only portrait images at 510px tall; wider ones fill the column.
+    if (root.__pxe.layout !== '2027' || aspect < 1) wrap.style.maxWidth = `${(SINGLE_MAX_HEIGHT * aspect).toFixed(2)}px`;
     const frame = buildFrame(root, slide, 'pxe-frame pxe-frame--single');
     frame.style.aspectRatio = `${aspect}`;
     if (natural < aspect) frame.classList.add('pxe-crop-top'); // very tall: show the top
@@ -634,12 +738,98 @@
     return `calc(${pct.toFixed(4)}% - ${px.toFixed(3)}px)`;
   }
 
+  /**
+   * The 2027 layout's strip, with X's own rules and constants (from its code):
+   * the strip is 0.68 of the width tall, or taller so that two images fit
+   * side by side, or so that 67% of the second one shows (at most 1.24 of the
+   * width). No image is wider than 80% of the strip; those get cropped.
+   * Returns the height (as padding-bottom) and each slide's shape.
+   */
+  function stripLayout2027(aspects) {
+    const MAX_ITEM = 0.8; // widest slide, as a share of the strip's width
+    const GAP = 4;
+    const known = aspects.map((a) => (a > 0 && Number.isFinite(a) ? a : null));
+    const tallest = { ratio: known.includes(null) ? 0.8 : 1.24446, offset: 0 };
+    const lower = (a, b) => (a.ratio <= b.ratio ? a : b);
+    const higher = (a, b) => (a.ratio >= b.ratio ? a : b);
+    const sum = (list) => list.reduce((s, v) => s + v, 0);
+    const slideWidth = (ratio, a) => (a == null ? ratio : Math.min(ratio * a, MAX_ITEM));
+
+    // Height (as a share of the width) at which all slides fit side by side.
+    function fitAll(list) {
+      if (list.length < 2 || list.some((a) => a == null)) return null;
+      const gaps = GAP * (list.length - 1);
+      let rest = list;
+      let capped = 0;
+      while (rest.length) {
+        const ratio = (1 - capped * MAX_ITEM) / sum(rest);
+        if (!(ratio > 0)) return null;
+        const fit = rest.filter((a) => ratio * a <= MAX_ITEM);
+        if (fit.length === rest.length) return { ratio, offset: -gaps * ratio };
+        capped += rest.length - fit.length;
+        rest = fit;
+      }
+      return null;
+    }
+    // How much of the second slide is in view at this height.
+    function secondShown(ratio, list) {
+      const a = slideWidth(ratio, list[0]);
+      const b = slideWidth(ratio, list[1]);
+      return b <= 0 ? 0 : Math.min(Math.max(1 - a, 0), b) / b;
+    }
+    // Height at which the first slide and 67% of the second fit.
+    function peek(list) {
+      const P = 0.67;
+      const a0 = list[0] ?? 1;
+      const a1 = list[1] ?? 1;
+      const options = [];
+      const add = (share, width) => width > 0 && share / width > 0 && options.push({ ratio: share / width, offset: (-GAP * share) / width });
+      const both = a0 + P * a1;
+      const r = 1 / both;
+      if ((list[0] == null || r * a0 <= MAX_ITEM) && (list[1] == null || r * a1 <= MAX_ITEM)) add(1, both);
+      if (list[0] != null) {
+        const x = (1 - MAX_ITEM) / (P * a1); // first slide capped
+        if (x * a0 >= MAX_ITEM && (list[1] == null || x * a1 <= MAX_ITEM)) add(1 - MAX_ITEM, P * a1);
+      }
+      if (list[1] != null) {
+        const x = (1 - P * MAX_ITEM) / a0; // second slide capped
+        if (x * a1 >= MAX_ITEM && (list[0] == null || x * a0 <= MAX_ITEM)) add(1 - P * MAX_ITEM, a0);
+      }
+      return options.reduce((best, o) => (best ? lower(best, o) : o), null);
+    }
+
+    let pick = lower({ ratio: 0.68, offset: 0 }, tallest);
+    const all = fitAll(known);
+    if (all && all.ratio >= pick.ratio) pick = lower(all, tallest);
+    if (known.length === 2) {
+      if (all && all.ratio < pick.ratio && secondShown(pick.ratio, known) >= 0.33) pick = all;
+    } else if (known.length > 2 && 1 - secondShown(pick.ratio, known) < 0.33) {
+      const p = peek(known);
+      if (p) {
+        let cand = lower(p, tallest);
+        const caps = known.slice(0, 2).filter((a) => a > 0);
+        if (caps.length) cand = lower(cand, higher({ ratio: Math.min(...caps.map((a) => MAX_ITEM / a)), offset: 0 }, pick));
+        if (cand.ratio > pick.ratio) pick = cand;
+      }
+    }
+    const pct = Math.round(pick.ratio * 1e6) / 1e4;
+    const px = Math.round(Math.abs(pick.offset) * 1e3) / 1e3;
+    return {
+      padding: px ? `calc(${pct}% - ${px}px)` : `${pct}%`,
+      aspects: known.map((a) => slideWidth(pick.ratio, a) / pick.ratio),
+    };
+  }
+
   function buildCarousel(root, slides) {
-    // Slides keep their real shape (no cropping) unless it's extreme.
-    const aspectOf = (s) => clamp(s.kind === 'native' ? s.aspect : s.page.w / s.page.h, 0.25, 6);
+    const modern = root.__pxe.layout === '2027';
+    const natural = (s) => (s.kind === 'native' ? s.aspect : s.page.w / s.page.h);
+    // Classic: slides keep their real shape (no cropping) unless it's extreme.
+    const classicAspect = (s) => clamp(natural(s), 0.25, 6);
+    const strip = modern ? stripLayout2027(slides.map((s) => clamp(natural(s), 0.1, 10))) : null;
+    const aspectOf = (s, i) => (strip ? strip.aspects[i] : classicAspect(s));
 
     const box = h('div', 'pxe-carousel');
-    box.style.paddingBottom = carouselPadding(slides.map(aspectOf));
+    box.style.paddingBottom = strip ? strip.padding : carouselPadding(slides.map(classicAspect));
     const nav = h('div', 'pxe-nav', { role: 'navigation', 'aria-label': 'Images' });
     const prevWrap = h('div', 'pxe-btnwrap pxe-prev pxe-hidden');
     const nextWrap = h('div', 'pxe-btnwrap pxe-next pxe-hidden');
@@ -649,19 +839,20 @@
     nextWrap.append(nextBtn);
     const scroller = h('div', 'pxe-scroller');
 
-    for (const s of slides) {
+    slides.forEach((s, i) => {
       const item = h('div', 'pxe-slide', { role: 'presentation' });
       const frame = buildFrame(root, s, 'pxe-frame pxe-frame--slide');
-      frame.style.aspectRatio = `${aspectOf(s)} / 1`;
+      frame.style.aspectRatio = `${aspectOf(s, i)} / 1`;
       item.append(frame);
       if (s.pickable) item.append(pickToggle(root, s, item));
       scroller.append(item);
-    }
+    });
 
     nav.append(prevWrap, scroller, nextWrap);
     box.append(nav);
 
-    const car = { box, scroller, prevWrap, nextWrap, padLeft: 2 };
+    // The 2027 strip snaps slides to its middle, the classic one to its start.
+    const car = { box, scroller, prevWrap, nextWrap, padLeft: 2, center: modern };
     root.__pxe.carousel = car;
 
     scroller.addEventListener(
@@ -719,10 +910,17 @@
     if (!car) return;
     const b = car.box.getBoundingClientRect();
     if (!b.width) return;
-    const article = root.closest('article');
+    // Post-box previews stay in the text column (the 2027 reply box sits inside the post).
+    const compose = root.classList.contains('pxe-media--compose');
+    const article = compose ? null : root.closest('article');
+    const over = root.__pxe.layout === '2027' && !compose ? overhang(car.box) : null;
     let left = 2;
     let right = 2;
-    if (article) {
+    if (over) {
+      // Like X's own strips: as far as it allows, but never past the window's edge.
+      left = Math.max(2, Math.round(Math.min(over.left, b.left)));
+      right = Math.max(2, Math.round(Math.min(over.right, document.documentElement.clientWidth - b.right)));
+    } else if (article) {
       const a = article.getBoundingClientRect();
       left = Math.max(2, Math.round(b.left - a.left));
       right = Math.max(2, Math.round(a.right - b.right));
@@ -735,7 +933,25 @@
     s.scrollPaddingLeft = `${left}px`;
     s.scrollPaddingRight = `${right}px`;
     car.padLeft = left;
+    car.padRight = right;
     updateButtons(car);
+  }
+
+  /**
+   * 2027 layout: how far X lets media run past the text column, in px (its
+   * --media-overhang-start/end, set on each post), or null on other pages.
+   */
+  function overhang(box) {
+    const cs = getComputedStyle(box);
+    if (!cs.getPropertyValue('--media-overhang-start').trim()) return null;
+    const probe = h('div');
+    probe.style.cssText =
+      'position:absolute;visibility:hidden;pointer-events:none;width:var(--media-overhang-start,0px);height:var(--media-overhang-end,0px)';
+    box.append(probe);
+    const r = probe.getBoundingClientRect();
+    probe.remove();
+    const rtl = cs.direction === 'rtl';
+    return { left: rtl ? r.height : r.width, right: rtl ? r.width : r.height };
   }
 
   function updateButtons(car) {
@@ -749,6 +965,16 @@
     const sc = car.scroller;
     const x = sc.scrollLeft;
     const items = [...sc.children];
+    if (car.center) {
+      // Slides snap to the middle of the text column: go from the one there to its neighbour.
+      const centre = car.padLeft + (sc.clientWidth - car.padLeft - (car.padRight || 2)) / 2;
+      const mid = (it) => it.offsetLeft + it.offsetWidth / 2 - centre;
+      const d = items.map((it) => Math.abs(mid(it) - x));
+      const now = d.indexOf(Math.min(...d));
+      const target = items[clamp(now + dir, 0, items.length - 1)];
+      sc.scrollTo({ left: clamp(mid(target), 0, sc.scrollWidth - sc.clientWidth), behavior: 'smooth' });
+      return;
+    }
     const pos = (it) => it.offsetLeft - car.padLeft;
     const target = dir > 0 ? items.find((it) => pos(it) > x + 2) : items.reverse().find((it) => pos(it) < x - 2);
     sc.scrollTo({ left: target ? pos(target) : dir > 0 ? sc.scrollWidth : 0, behavior: 'smooth' });
@@ -1044,13 +1270,16 @@
   /* ================================================================ */
   /* Composer: toolbar button, attach panel, attachment preview       */
   /* ================================================================ */
-  // X's post box is a Draft.js editor. Its text is changed only through
-  // events Draft itself handles (paste to insert, cut to remove), so X's
-  // character counter, Post button and drafts all stay in sync. The token
-  // stays visible in the text box: it's what people without the extension
-  // will see.
+  // X's classic post box is a Draft.js editor. Its text is changed only
+  // through events Draft itself handles (paste to insert, cut to remove), so
+  // X's character counter, Post button and drafts all stay in sync. The 2027
+  // layout's post box is a plain <textarea>, edited the way typing would.
+  // The token stays visible in the text box: it's what people without the
+  // extension will see.
 
-  const EDITOR_SEL = '[data-testid^="tweetTextarea_"][role="textbox"]';
+  const EDITOR_SEL = '[data-testid^="tweetTextarea_"][role="textbox"], [data-composer] textarea';
+  const AVATAR_SEL = '[data-testid^="UserAvatar-Container"], .x-avatar';
+  const isTextarea = (editor) => editor.tagName === 'TEXTAREA';
   // Outline "P" in a rounded square, drawn with strokes so it matches X's 2px icons.
   const ATTACH_ICON = ['M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z', 'M9.75 17V7.5h3a2.75 2.75 0 0 1 0 5.5h-3'];
 
@@ -1066,6 +1295,14 @@
     },
     true
   );
+  // Typing in a <textarea> changes no DOM by itself: look again after each edit.
+  document.addEventListener(
+    'input',
+    (e) => {
+      if (e.target instanceof HTMLTextAreaElement && e.target.matches(EDITOR_SEL)) scheduleScan();
+    },
+    true
+  );
 
   const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1076,6 +1313,7 @@
 
   /** The editor's plain text, blocks joined with "\n" (what X will post). */
   function draftText(editor) {
+    if (isTextarea(editor)) return editor.value;
     const blocks = draftBlocks(editor);
     return blocks.length ? blocks.map((b) => b.textContent).join('\n') : editor.textContent;
   }
@@ -1161,8 +1399,37 @@
     return new ClipboardEvent(type, { ...init, dataType: 'text/plain', data: text });
   }
 
+  const textareaValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+
+  /**
+   * 2027 post box: replace [from, to) of the <textarea> with text. execCommand
+   * edits it like typing does (undo keeps working, and React gets its usual
+   * input event); if that's refused, set the value and announce it instead.
+   */
+  async function textareaEdit(ta, from, to, text) {
+    const before = ta.value;
+    const expected = before.slice(0, from) + text + before.slice(to);
+    if (expected === before) return before;
+    if (document.activeElement !== ta) ta.focus({ preventScroll: true });
+    ta.setSelectionRange(from, to);
+    try {
+      document.execCommand(text ? 'insertText' : 'delete', false, text);
+    } catch {
+      // not supported here: handled below
+    }
+    if (ta.value !== expected) {
+      textareaValue.set.call(ta, expected);
+      ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: text ? 'insertFromPaste' : 'deleteByCut', data: text || null }));
+    }
+    const caret = from + text.length;
+    if (ta.value === expected) ta.setSelectionRange(caret, caret);
+    await nextFrame();
+    return ta.value;
+  }
+
   /** Replace [from, to) with text the way a paste would (from === to inserts). Returns the new text. */
   async function draftPaste(editor, from, to, text, maxWait) {
+    if (isTextarea(editor)) return textareaEdit(editor, from, to, text);
     await focusEditor(editor);
     await selectAndSettle(editor, from, to, maxWait);
     editor.dispatchEvent(clipboardEvent('paste', text));
@@ -1174,6 +1441,7 @@
   async function draftAppend(editor, text) {
     const before = draftText(editor);
     if ((await draftPaste(editor, before.length, before.length, text)) !== before) return true;
+    if (isTextarea(editor)) return false;
     // Fallback: native insertion of a single line, which Draft reconciles like
     // spellcheck edits. Only into a line that already has text: native edits
     // to an empty Draft line replace a node React owns and can crash X's page.
@@ -1188,6 +1456,10 @@
 
   /** Delete [from, to) from the post, the way a cut would (Draft removes it from its own state). */
   async function draftDelete(editor, from, to) {
+    if (isTextarea(editor)) {
+      const before = editor.value;
+      return (await textareaEdit(editor, from, to, '')) !== before;
+    }
     await focusEditor(editor);
     const before = draftText(editor);
     await selectAndSettle(editor, from, to);
@@ -1206,13 +1478,19 @@
     for (let a = editor; a && a.parentElement; a = a.parentElement) {
       const col = a.parentElement;
       const prev = col.previousElementSibling;
-      if (prev && prev.querySelector('[data-testid^="UserAvatar-Container"]')) return { column: col, anchor: a };
+      if (prev && (prev.matches(AVATAR_SEL) || prev.querySelector(AVATAR_SEL))) {
+        // The 2027 reply box lays its column out as a grid of fixed cells: stay in the text's cell.
+        if (getComputedStyle(col).display.includes('grid')) return { column: a, anchor: a.lastElementChild || a };
+        return { column: col, anchor: a };
+      }
       if (col === document.body) break;
     }
     return null;
   }
 
   function composerRootOf(toolbar) {
+    const composer = toolbar.closest('[data-composer]');
+    if (composer) return composer;
     let a = toolbar.parentElement;
     for (let i = 0; a && i < 25; i++, a = a.parentElement) {
       if (a.querySelector(EDITOR_SEL)) return a;
@@ -1247,15 +1525,7 @@
     btn.removeAttribute('disabled');
     btn.classList.remove('r-icoktb'); // X's "disabled" opacity, in case the GIF button was disabled
     btn.style.backgroundColor = 'rgba(0, 0, 0, 0)';
-    svg.replaceChildren();
-    const g = document.createElementNS(SVG_NS, 'g');
-    for (const d of ATTACH_ICON) {
-      const p = document.createElementNS(SVG_NS, 'path');
-      p.setAttribute('d', d);
-      p.setAttribute('style', 'fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round;');
-      g.append(p);
-    }
-    svg.append(g);
+    svg.replaceChildren(attachGlyph());
     const tint = getComputedStyle(svg.parentElement || btn).color;
     item.style.setProperty('--pxe-tool-hover', withAlpha(tint, 0.1));
 
@@ -1265,6 +1535,53 @@
       togglePanel(toolbar);
     });
     template.after(item);
+  }
+
+  function attachGlyph() {
+    const g = document.createElementNS(SVG_NS, 'g');
+    for (const d of ATTACH_ICON) {
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', d);
+      p.setAttribute('style', 'fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round;');
+      g.append(p);
+    }
+    return g;
+  }
+
+  /**
+   * 2027 post box: no test IDs, so find the GIF button by its icon and copy it
+   * (X's button styles, hover included, come along with its classes).
+   */
+  function injectButton2027(composer) {
+    if (composer.querySelector('[data-pxe-attach]')) return;
+    const gifIcon = composer.querySelector('svg[data-icon="icon-gif"]');
+    const gif = gifIcon && gifIcon.closest('button');
+    if (!gif) return;
+    const btn = gif.cloneNode(true);
+    for (const a of ['id', 'disabled', 'aria-disabled', 'data-disabled', 'tabindex', 'aria-describedby', 'data-base-ui-tooltip-trigger']) btn.removeAttribute(a);
+    btn.setAttribute('data-pxe-attach', '2027');
+    btn.setAttribute('type', 'button');
+    btn.setAttribute('aria-label', 'Add pixiv artwork');
+    btn.title = 'Add pixiv artwork'; // X's own tooltip isn't wired to a copy
+    const svg = btn.querySelector('svg');
+    if (!svg) return;
+    svg.removeAttribute('data-icon');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.replaceChildren(attachGlyph());
+    // Keep the text box focused (as X's own buttons do) and keep X's handlers out of it.
+    for (const type of ['pointerdown', 'mousedown']) {
+      btn.addEventListener(type, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    }
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      togglePanel(composer);
+    });
+    // The home timeline's toolbar is a list that hides what doesn't fit: go after it, not in it.
+    (gif.closest('[data-truncated-list]') || gif).after(btn);
   }
 
   /* ---------- per-editor state ---------- */
@@ -1458,6 +1775,7 @@
       if (!ed.isConnected && st) removeComposeUI(ed, st);
     }
     for (const tb of document.querySelectorAll('[data-testid="toolBar"]')) injectButton(tb);
+    for (const composer of document.querySelectorAll('[data-composer]')) injectButton2027(composer);
     for (const ed of document.querySelectorAll(EDITOR_SEL)) processEditor(ed);
   }
 
@@ -1490,7 +1808,7 @@
       const wrap = h('div', 'pxe-compose-preview');
       if (st.posts.length) {
         // Every image of the work, each with a checkbox; unticked ones stay out of the post.
-        const media = buildMedia(st.posts, false, { picker: true });
+        const media = buildMedia(st.posts, false, { picker: true, layout: isTextarea(editor) ? '2027' : 'classic' });
         media.classList.add('pxe-media--compose');
         media.__pxe.onPick = (postId, n) => {
           const t = media.__pxe.toggles.find((x) => x.postId === postId && x.n === n);

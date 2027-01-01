@@ -40,7 +40,7 @@
 }
 
 /* Post consisting only of the pixiv token: hide the (now empty) text block. */
-[data-testid='tweetText'][data-pxe-empty] {
+[data-pxe-empty] {
   display: none !important;
 }
 
@@ -157,6 +157,35 @@
 .pxe-frame--slide {
   height: 100%;
   border-radius: 8px;
+}
+
+/* ---------- X's 2027 layout ---------- */
+/* It spaces a post's parts with flex gaps, takes corner radii and borders
+   from its own theme variables, and snaps strips to the middle. */
+
+.pxe-media[data-pxe-layout='2027'] {
+  margin-top: 0;
+}
+.pxe-media[data-pxe-layout='2027'] .pxe-frame {
+  border-color: var(--x-border-normal, var(--pxe-border));
+}
+.pxe-media[data-pxe-layout='2027'] .pxe-frame--single,
+.pxe-media[data-pxe-layout='2027'] .pxe-cw {
+  border-radius: calc(16px * var(--x-radius-m, 1));
+}
+.pxe-media[data-pxe-layout='2027'] .pxe-frame--slide,
+.pxe-media[data-pxe-layout='2027'] .pxe-carousel > .pxe-cw {
+  border-radius: calc(8px * var(--x-radius-m, 1));
+}
+.pxe-media[data-pxe-layout='2027'] .pxe-slide {
+  scroll-snap-align: center;
+}
+/* Where browsers can draw them, X's corners are squircles with larger radii. */
+@supports (corner-shape: squircle) {
+  .pxe-media[data-pxe-layout='2027'] :is(.pxe-frame--single, .pxe-frame--slide, .pxe-cw) {
+    --x-radius-m: 1.8;
+    corner-shape: squircle;
+  }
 }
 
 .pxe-btnwrap {
